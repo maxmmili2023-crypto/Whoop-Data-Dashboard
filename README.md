@@ -11,12 +11,13 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
 
 ## Setup
 
-1. Make sure your WHOOP CSV export files are in the `data/` folder:
-   `physiological_cycles.csv`, `sleeps.csv`, `workouts.csv`, `journal_entries.csv`
+1. Clone the repo and open the folder in your terminal:
+   ```bash
+   git clone https://github.com/maxmmili2023-crypto/Whoop-Data-Dashboard.git
+   cd Whoop-Data-Dashboard
+   ```
 
-2. Open the porject folder in the computer terminal
-
-3. Create a virtual environment and install dependencies (skip this step if
+2. Create a virtual environment and install dependencies (skip this step if
    you already have a working environment).
 
    **Mac / Linux:**
@@ -63,17 +64,4 @@ dashboard. Stop the server with `Ctrl+C` in the terminal when you're done.
 - `app.py` — the Streamlit dashboard (5 sections: Overview, Historical
   Trends, Custom Chart Builder, Metric Comparison, Data Explorer)
 - `data_loader.py` — loads, cleans, and merges the WHOOP CSVs
-- `data/` — your raw WHOOP export (not modified by the app)
-
-
-
-## Running on my personal laptop: FILE PATH (MAC)
-- Open blank terminal, open folder in terminal:
-```bash
-cd "/Users/maxmilian/Library/CloudStorage/OneDrive-american.edu/CSC-124/Final Project"
-```
-- Create enviroment and run:
-```bash
-source .venv/bin/activate
-streamlit run app.py
-```
+- `data/` — the WHOOP export data (included in the repo)
