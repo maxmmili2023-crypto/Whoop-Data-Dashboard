@@ -14,7 +14,7 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
 1. Make sure your WHOOP CSV export files are in the `data/` folder:
    `physiological_cycles.csv`, `sleeps.csv`, `workouts.csv`, `journal_entries.csv`
 
-2. Open the porject folder in the computer terminal
+2. Open the project folder in the computer terminal
 
 3. Create a virtual environment and install dependencies (skip this step if
    you already have a working environment).
