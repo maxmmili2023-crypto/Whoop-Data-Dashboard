@@ -565,7 +565,7 @@ def section_chat():
                 client = anthropic.Anthropic(api_key=api_key)
                 response = client.messages.create(
                     model=CHAT_MODEL,
-                    max_tokens=600,
+                    max_tokens=2048,
                     system=system_prompt,
                     messages=[{"role": m["role"], "content": m["content"]}
                               for m in st.session_state.chat_messages],
