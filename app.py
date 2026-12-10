@@ -570,7 +570,9 @@ def section_chat():
                     messages=[{"role": m["role"], "content": m["content"]}
                               for m in st.session_state.chat_messages],
                 )
-                answer = response.content[0].text
+                # The model can return a "thinking" block before the text block,
+                # so find the text block instead of assuming content[0] is it.
+                answer = "".join(block.text for block in response.content if block.type == "text")
             except Exception as e:
                 answer = f"Error calling the Anthropic API: {e}"
         st.markdown(answer)
