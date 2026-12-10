@@ -8,6 +8,7 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
 - pandas
 - numpy
 - plotly
+- anthropic (only needed for the "Ask Your Data" chatbot tab)
 
 ## Setup
 
@@ -24,14 +25,14 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
-   pip install streamlit pandas plotly numpy
+   pip install streamlit pandas plotly numpy anthropic
    ```
 
    **Windows (Command Prompt or PowerShell):** (OPEN POWERSHELL IN PROJECT FOLDER: RIGHT CLICK IN FOLDER AND SELECT OPEN IN TERMINAL)
    ```bash
    py -m venv .venv
    .venv\Scripts\activate
-   pip install streamlit pandas plotly numpy
+   pip install streamlit pandas plotly numpy anthropic
    ```
 
    **Issue: When activating the Python virtual enviroment in PowerShell, Windows may display this error:** Activate.ps1 cannot be loaded because running scripts is disabled on this system. PSSecurityExecmption: UnathorizedAccess
@@ -39,8 +40,23 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
       ```bash
       Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
       .\.venv\Scripts\Activate.ps1
-      pip install streamlit pandas plotly numpy
+      pip install streamlit pandas plotly numpy anthropic
       ```
+
+3. (Optional) To use the "Ask Your Data" chatbot tab, set an Anthropic API
+   key as an environment variable before running the app. Without it, that
+   tab just shows setup instructions and the rest of the dashboard works
+   normally.
+
+   **Mac / Linux:**
+   ```bash
+   export ANTHROPIC_API_KEY="your-key-here"
+   ```
+
+   **Windows (PowerShell):**
+   ```bash
+   $env:ANTHROPIC_API_KEY="your-key-here"
+   ```
 
 ## Running the app
 
@@ -61,7 +77,7 @@ dashboard. Stop the server with `Ctrl+C` in the terminal when you're done.
 
 ## Project files
 
-- `app.py` — the Streamlit dashboard (5 sections: Overview, Historical
-  Trends, Custom Chart Builder, Metric Comparison, Data Explorer)
+- `app.py` — the Streamlit dashboard (6 sections: Overview, Historical
+  Trends, Custom Chart Builder, Metric Comparison, Data Explorer, Ask Your Data)
 - `data_loader.py` — loads, cleans, and merges the WHOOP CSVs
 - `data/` — the WHOOP export data (included in the repo)

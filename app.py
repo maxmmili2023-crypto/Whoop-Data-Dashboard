@@ -2,6 +2,8 @@
 # Streamlit app with 5 sections: Overview, Historical Trends,
 # Custom Chart Builder, Metric Comparison, and Data Explorer.
 
+import os
+
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -9,7 +11,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+try:
+    import anthropic
+    ANTHROPIC_AVAILABLE = True
+except ImportError:
+    ANTHROPIC_AVAILABLE = False
+
 from data_loader import build_daily_dataframe
+
+CHAT_MODEL = "claude-haiku-5-5"
 
 st.set_page_config(page_title="WHOOP Dashboard", layout="wide", page_icon="💪")
 
@@ -60,6 +70,12 @@ def recovery_bar_colors(values):
     return [RECOVERY_COLORS[recovery_band(v)] for v in values]
 
 
+def line_mode(n_points, threshold=120):
+    """Hide per-point markers once there are too many to render cleanly —
+    past ~120 points, dots just pile into noise and a plain line reads better."""
+    return "lines+markers" if n_points <= threshold else "lines"
+
+
 EARLIEST_DATE = daily["Cycle start time"].min().normalize()
 LATEST_DATE = daily["Cycle start time"].max().normalize()
 
@@ -106,8 +122,20 @@ def section_overview():
     st.header("Overview")
     st.caption("Summary statistics for the metrics available in your WHOOP export.")
 
-    def trend_chart(label, col_name, df):
+    def trend_chart(label, col_name, df, span_days):
         series = df[["Cycle start time", col_name]].dropna().sort_values("Cycle start time")
+        # Long ranges get averaged down to weekly/monthly points instead of plotting
+        # every raw day, which otherwise compresses into an unreadable dense blob.
+        if span_days > 400:
+            series = series.set_index("Cycle start time")[col_name].resample("ME").mean().dropna().reset_index()
+            title = f"{label} (monthly average)"
+        elif span_days > 90:
+            series = series.set_index("Cycle start time")[col_name].resample("W").mean().dropna().reset_index()
+            title = f"{label} (weekly average)"
+        else:
+            title = label
+
+        mode = line_mode(len(series))
         fig = go.Figure()
         if col_name == RECOVERY_COL:
             # Shaded red/yellow/green bands instead of colored bars, which turned into
@@ -115,12 +143,12 @@ def section_overview():
             fig.add_hrect(y0=0, y1=34, fillcolor=RECOVERY_COLORS["low"], opacity=0.15, line_width=0)
             fig.add_hrect(y0=34, y1=67, fillcolor=RECOVERY_COLORS["medium"], opacity=0.15, line_width=0)
             fig.add_hrect(y0=67, y1=100, fillcolor=RECOVERY_COLORS["high"], opacity=0.15, line_width=0)
-            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode="lines+markers",
+            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode=mode,
                                       line=dict(color="#CCCCCC", width=1),
                                       marker=dict(color=recovery_bar_colors(series[col_name]), size=5)))
         else:
-            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode="lines+markers"))
-        fig.update_layout(title=label, template="plotly_dark", height=250,
+            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode=mode))
+        fig.update_layout(title=title, template="plotly_dark", height=250,
                            margin=dict(l=10, r=10, t=40, b=10), showlegend=False)
         return fig
 
@@ -173,10 +201,13 @@ def section_overview():
             st.caption(f"Latest: {latest_text}{dot}  |  Min: {series.min():.1f}  |  Max: {series.max():.1f}")
 
     st.subheader("Trends for the Selected Period")
+    span_days = (end - start).days
+    if span_days > 90:
+        st.caption("Longer ranges are averaged to weekly/monthly points so the trend stays readable.")
     highlight_metrics = [m for m in ["Recovery Score (%)", "Day Strain", "Sleep Performance (%)"]
                           if m in METRICS]
     for label in highlight_metrics:
-        st.plotly_chart(trend_chart(label, METRICS[label], period), use_container_width=True)
+        st.plotly_chart(trend_chart(label, METRICS[label], period, span_days), use_container_width=True)
 
 
 # ---------------------------------------------------------------- Section 2
@@ -199,7 +230,18 @@ def section_trends():
         return
 
     if view == "Daily":
-        x, y = plot_df["Cycle start time"], plot_df[col_name]
+        # A long range plotted day-by-day turns into an unreadable spiky mess,
+        # so fall back to an averaged view automatically past a point count.
+        if len(plot_df) > 400:
+            resampled = plot_df.set_index("Cycle start time")[col_name].resample("ME").mean().dropna()
+            x, y = resampled.index, resampled.values
+            st.caption("Range is long enough that monthly averages are shown instead of every day.")
+        elif len(plot_df) > 120:
+            resampled = plot_df.set_index("Cycle start time")[col_name].resample("W").mean().dropna()
+            x, y = resampled.index, resampled.values
+            st.caption("Range is long enough that weekly averages are shown instead of every day.")
+        else:
+            x, y = plot_df["Cycle start time"], plot_df[col_name]
     elif view == "Weekly Average":
         resampled = plot_df.set_index("Cycle start time")[col_name].resample("W").mean().dropna()
         x, y = resampled.index, resampled.values
@@ -213,12 +255,19 @@ def section_trends():
         x = plot_df["Cycle start time"]
         y = plot_df[col_name].rolling(30, min_periods=1).mean()
 
+    mode = line_mode(len(y))
     fig = go.Figure()
     if col_name == RECOVERY_COL:
-        # Recovery gets WHOOP's own red/yellow/green bands instead of a plain line.
-        fig.add_trace(go.Bar(x=x, y=y, marker_color=recovery_bar_colors(y), name=label))
+        # Shaded red/yellow/green bands instead of colored bars, which turned into
+        # a muddy block once many days were squeezed into the chart width.
+        fig.add_hrect(y0=0, y1=34, fillcolor=RECOVERY_COLORS["low"], opacity=0.15, line_width=0)
+        fig.add_hrect(y0=34, y1=67, fillcolor=RECOVERY_COLORS["medium"], opacity=0.15, line_width=0)
+        fig.add_hrect(y0=67, y1=100, fillcolor=RECOVERY_COLORS["high"], opacity=0.15, line_width=0)
+        fig.add_trace(go.Scatter(x=x, y=y, mode=mode, name=label,
+                                  line=dict(color="#CCCCCC", width=1),
+                                  marker=dict(color=recovery_bar_colors(y), size=5)))
     else:
-        fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name=label))
+        fig.add_trace(go.Scatter(x=x, y=y, mode=mode, name=label))
     if show_trendline:
         # Linear fit via numpy (no statsmodels dependency needed).
         x_numeric = pd.to_datetime(pd.Series(x)).map(pd.Timestamp.toordinal)
@@ -268,6 +317,9 @@ def section_custom_chart():
         x_col, y_col = cols_needed
         fig = px.scatter(plot_df, x=x_col, y=y_col, template="plotly_dark",
                           title=f"{selected_labels[0]} vs {selected_labels[1]}")
+        # Smaller, semi-transparent markers so overlapping points stay readable
+        # instead of merging into a solid blob when there are many observations.
+        fig.update_traces(marker=dict(size=6, opacity=0.6))
         fig.update_layout(xaxis_title=selected_labels[0], yaxis_title=selected_labels[1])
 
     elif chart_type in ("Histogram", "Box Plot"):
@@ -294,11 +346,17 @@ def section_custom_chart():
         elif len(selected_labels) == 2:
             # Different units -> dual y-axis instead of squashing one series flat.
             fig = make_subplots(specs=[[{"secondary_y": True}]])
-            trace_fn = go.Scatter if chart_type == "Line" else go.Bar
-            fig.add_trace(trace_fn(x=plot_df["Cycle start time"], y=plot_df[cols_needed[0]],
-                                    name=selected_labels[0]), secondary_y=False)
-            fig.add_trace(trace_fn(x=plot_df["Cycle start time"], y=plot_df[cols_needed[1]],
-                                    name=selected_labels[1]), secondary_y=True)
+            if chart_type == "Line":
+                mode = line_mode(len(plot_df))
+                fig.add_trace(go.Scatter(x=plot_df["Cycle start time"], y=plot_df[cols_needed[0]],
+                                          name=selected_labels[0], mode=mode), secondary_y=False)
+                fig.add_trace(go.Scatter(x=plot_df["Cycle start time"], y=plot_df[cols_needed[1]],
+                                          name=selected_labels[1], mode=mode), secondary_y=True)
+            else:
+                fig.add_trace(go.Bar(x=plot_df["Cycle start time"], y=plot_df[cols_needed[0]],
+                                      name=selected_labels[0]), secondary_y=False)
+                fig.add_trace(go.Bar(x=plot_df["Cycle start time"], y=plot_df[cols_needed[1]],
+                                      name=selected_labels[1]), secondary_y=True)
             fig.update_yaxes(title_text=selected_labels[0], secondary_y=False)
             fig.update_yaxes(title_text=selected_labels[1], secondary_y=True)
             fig.update_layout(title=f"{selected_labels[0]} vs {selected_labels[1]}",
@@ -352,6 +410,9 @@ def section_comparison():
     fig = px.scatter(pair_df, x=x_col, y="y_value", template="plotly_dark",
                       labels={x_col: x_label, "y_value": y_title},
                       title=f"{x_label} vs {y_title}")
+    # Smaller, semi-transparent markers so overlapping points stay readable
+    # instead of merging into a solid blob when there are many observations.
+    fig.update_traces(marker=dict(size=6, opacity=0.6))
     # Linear trendline via numpy, so we don't need the statsmodels dependency.
     coeffs = np.polyfit(pair_df[x_col], pair_df["y_value"], 1)
     trend_x = np.linspace(pair_df[x_col].min(), pair_df[x_col].max(), 50)
@@ -380,6 +441,10 @@ def section_comparison():
         corr_matrix.columns = heatmap_labels
         fig2 = px.imshow(corr_matrix, text_auto=".2f", color_continuous_scale="RdBu_r",
                           zmin=-1, zmax=1, template="plotly_dark", title="Correlation Heatmap")
+        # Scale height with the number of metrics and angle the labels so they
+        # don't overlap once several metrics are selected at once.
+        fig2.update_layout(height=max(400, 70 * len(heatmap_labels)))
+        fig2.update_xaxes(tickangle=-45)
         st.plotly_chart(fig2, use_container_width=True)
 
 
@@ -426,6 +491,92 @@ def section_explorer():
                         mime="text/csv")
 
 
+# ---------------------------------------------------------------- Section 6
+def build_data_context():
+    """A compact text summary of the WHOOP data for the chatbot to answer from,
+    instead of sending the full multi-year table on every question."""
+    renamed = {v: k for k, v in METRICS.items()}
+    metric_cols = list(METRICS.values())
+
+    stats = daily[metric_cols].rename(columns=renamed).describe().round(1).to_csv()
+    monthly = (daily.set_index("Cycle start time")[metric_cols].rename(columns=renamed)
+               .resample("ME").mean().round(1).to_csv())
+    recent = (daily[["Cycle start time"] + metric_cols].rename(columns=renamed)
+              .tail(14).round(1).to_csv(index=False))
+
+    return (
+        f"Date range: {EARLIEST_DATE.date()} to {LATEST_DATE.date()} ({len(daily)} days of data).\n"
+        f"Available metrics: {', '.join(METRICS.keys())}.\n\n"
+        f"Summary statistics per metric:\n{stats}\n"
+        f"Monthly averages per metric:\n{monthly}\n"
+        f"Most recent 14 days of raw data:\n{recent}"
+    )
+
+
+def section_chat():
+    st.header("Ask Your Data")
+    st.caption("A simple chatbot that only answers questions about the WHOOP data in this dashboard.")
+
+    if not ANTHROPIC_AVAILABLE:
+        st.error("The `anthropic` package isn't installed yet.")
+        st.code("pip install anthropic", language="bash")
+        return
+
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        st.warning("No Anthropic API key found on this system. To enable the chatbot:")
+        st.markdown("1. Get a key from [console.anthropic.com](https://console.anthropic.com/settings/keys).")
+        st.markdown("2. Set it as an environment variable, then restart the app:")
+        st.markdown("**Mac / Linux:**")
+        st.code('export ANTHROPIC_API_KEY="your-key-here"\nstreamlit run app.py', language="bash")
+        st.markdown("**Windows (PowerShell):**")
+        st.code('$env:ANTHROPIC_API_KEY="your-key-here"\nstreamlit run app.py', language="powershell")
+        return
+
+    if "chat_messages" not in st.session_state:
+        st.session_state.chat_messages = []
+
+    for msg in st.session_state.chat_messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    if st.session_state.chat_messages and st.button("Clear chat"):
+        st.session_state.chat_messages = []
+        st.rerun()
+
+    question = st.chat_input("Ask about your recovery, strain, sleep, or workouts...")
+    if not question:
+        return
+
+    st.session_state.chat_messages.append({"role": "user", "content": question})
+    with st.chat_message("user"):
+        st.markdown(question)
+
+    system_prompt = (
+        "You are a data assistant embedded in a personal WHOOP health dashboard. "
+        "Only answer questions using the WHOOP data summary below. If asked about "
+        "anything unrelated to this data, politely say you can only discuss the data "
+        "in this dashboard.\n\n" + build_data_context()
+    )
+
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            try:
+                client = anthropic.Anthropic(api_key=api_key)
+                response = client.messages.create(
+                    model=CHAT_MODEL,
+                    max_tokens=600,
+                    system=system_prompt,
+                    messages=[{"role": m["role"], "content": m["content"]}
+                              for m in st.session_state.chat_messages],
+                )
+                answer = response.content[0].text
+            except Exception as e:
+                answer = f"Error calling the Anthropic API: {e}"
+        st.markdown(answer)
+    st.session_state.chat_messages.append({"role": "assistant", "content": answer})
+
+
 # ---------------------------------------------------------------- Navigation
 # Simple generic pulse-icon logo (not WHOOP's actual trademarked logo).
 st.sidebar.markdown(
@@ -442,7 +593,7 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 page = st.sidebar.radio("Navigate", ["Overview", "Historical Trends", "Custom Chart Builder",
-                                      "Metric Comparison", "Data Explorer"])
+                                      "Metric Comparison", "Data Explorer", "Ask Your Data"])
 st.sidebar.caption(f"Data: {EARLIEST_DATE.date()} to {LATEST_DATE.date()}")
 
 PAGES = {
@@ -451,6 +602,7 @@ PAGES = {
     "Custom Chart Builder": section_custom_chart,
     "Metric Comparison": section_comparison,
     "Data Explorer": section_explorer,
+    "Ask Your Data": section_chat,
 }
 st.title("WHOOP Dashboard")
 PAGES[page]()
