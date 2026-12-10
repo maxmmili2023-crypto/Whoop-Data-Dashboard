@@ -12,11 +12,20 @@ A Streamlit dashboard for exploring personal WHOOP health and performance data.
 
 ## Setup
 
-1. Clone the repo and open the folder in your terminal:
+1. Get the code onto your computer. Two options:
+
+   **With git installed:**
    ```bash
    git clone https://github.com/maxmmili2023-crypto/Whoop-Data-Dashboard.git
    cd Whoop-Data-Dashboard
    ```
+
+   **Without git (download as ZIP):**
+   - Go to the GitHub page, click the green **Code** button, then **Download ZIP**.
+   - Unzip it (Mac: double-click the ZIP. Windows: right-click it → **Extract All**).
+   - Open the extracted folder in your terminal:
+     - **Mac:** right-click the folder → **New Terminal at Folder** (or open Terminal and `cd` into it).
+     - **Windows:** open the folder in File Explorer, right-click inside it → **Open in Terminal**.
 
 2. Create a virtual environment and install dependencies (skip this step if
    you already have a working environment).
