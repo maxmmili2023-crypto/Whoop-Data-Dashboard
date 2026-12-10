@@ -110,11 +110,16 @@ def section_overview():
         series = df[["Cycle start time", col_name]].dropna().sort_values("Cycle start time")
         fig = go.Figure()
         if col_name == RECOVERY_COL:
-            # Recovery gets WHOOP's own red/yellow/green bands instead of a plain line.
-            colors = recovery_bar_colors(series[col_name])
-            fig.add_trace(go.Bar(x=series["Cycle start time"], y=series[col_name], marker_color=colors))
+            # Shaded red/yellow/green bands instead of colored bars, which turned into
+            # a muddy block once many days were squeezed into the chart width.
+            fig.add_hrect(y0=0, y1=34, fillcolor=RECOVERY_COLORS["low"], opacity=0.15, line_width=0)
+            fig.add_hrect(y0=34, y1=67, fillcolor=RECOVERY_COLORS["medium"], opacity=0.15, line_width=0)
+            fig.add_hrect(y0=67, y1=100, fillcolor=RECOVERY_COLORS["high"], opacity=0.15, line_width=0)
+            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode="lines+markers",
+                                      line=dict(color="#CCCCCC", width=1),
+                                      marker=dict(color=recovery_bar_colors(series[col_name]), size=5)))
         else:
-            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode="lines"))
+            fig.add_trace(go.Scatter(x=series["Cycle start time"], y=series[col_name], mode="lines+markers"))
         fig.update_layout(title=label, template="plotly_dark", height=250,
                            margin=dict(l=10, r=10, t=40, b=10), showlegend=False)
         return fig
