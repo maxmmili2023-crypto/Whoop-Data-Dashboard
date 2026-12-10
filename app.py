@@ -1,6 +1,6 @@
 # WHOOP Health & Performance Dashboard
-# Streamlit app with 5 sections: Overview, Historical Trends,
-# Custom Chart Builder, Metric Comparison, and Data Explorer.
+# Streamlit app with 6 sections: Overview, Historical Trends,
+# Custom Chart Builder, Metric Comparison, Data Explorer, and Ask Your Data.
 
 import os
 
@@ -11,6 +11,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+# anthropic only powers the optional "Ask Your Data" tab, so its absence
+# shouldn't break the rest of the dashboard.
 try:
     import anthropic
     ANTHROPIC_AVAILABLE = True
@@ -59,6 +61,7 @@ RECOVERY_COLORS = {"low": "#E5484D", "medium": "#F5C518", "high": "#00D90B"}
 
 
 def recovery_band(value):
+    """Classify a recovery score into WHOOP's red/yellow/green band."""
     if value < 34:
         return "low"
     if value < 67:
@@ -67,6 +70,7 @@ def recovery_band(value):
 
 
 def recovery_bar_colors(values):
+    """Map a series of recovery scores to their band color, for chart markers."""
     return [RECOVERY_COLORS[recovery_band(v)] for v in values]
 
 
@@ -113,11 +117,14 @@ def date_range_picker(key_prefix):
 
 
 def filter_by_date(df, start, end, date_col="Cycle start time"):
+    """Keep only the rows of df whose date column falls within [start, end]."""
     mask = (df[date_col] >= start) & (df[date_col] <= end + pd.Timedelta(days=1))
     return df.loc[mask]
 
 
 # ---------------------------------------------------------------- Section 1
+# Overview: headline metric cards for a chosen date range, plus the three
+# most important trend charts (Recovery, Strain, Sleep Performance).
 def section_overview():
     st.header("Overview")
     st.caption("Summary statistics for the metrics available in your WHOOP export.")
@@ -211,6 +218,9 @@ def section_overview():
 
 
 # ---------------------------------------------------------------- Section 2
+# Historical Trends: one metric at a time, plotted over a chosen date range
+# and granularity (daily, weekly/monthly average, or moving average), with
+# optional trend line and historical-average reference line.
 def section_trends():
     st.header("Historical Trends")
 
@@ -285,6 +295,10 @@ def section_trends():
 
 
 # ---------------------------------------------------------------- Section 3
+# Custom Chart Builder: lets the user pick any combination of metrics, a
+# chart type, and a date range/frequency, then builds the right chart shape
+# for however many metrics were selected (single series, dual-axis, or
+# standardized z-score comparison for 3+).
 def section_custom_chart():
     st.header("Custom Chart Builder")
 
@@ -377,6 +391,9 @@ def section_custom_chart():
 
 
 # ---------------------------------------------------------------- Section 4
+# Metric Comparison: scatter plot + Pearson correlation between any two
+# metrics (optionally shifted to the next cycle), plus a correlation
+# heatmap across several metrics at once.
 def section_comparison():
     st.header("Metric Comparison & Correlation")
 
@@ -449,6 +466,9 @@ def section_comparison():
 
 
 # ---------------------------------------------------------------- Section 5
+# Data Explorer: raw-table browser for any of the WHOOP CSVs or the merged
+# daily table, with column filtering, descriptive stats, a missing-values
+# check, and CSV export.
 def section_explorer():
     st.header("Data Explorer")
 
@@ -492,6 +512,8 @@ def section_explorer():
 
 
 # ---------------------------------------------------------------- Section 6
+# Ask Your Data: a simple chatbot (Anthropic API) that answers questions
+# grounded only in this dashboard's WHOOP data — never general knowledge.
 def build_data_context():
     """A compact text summary of the WHOOP data for the chatbot to answer from,
     instead of sending the full multi-year table on every question."""
@@ -580,6 +602,8 @@ def section_chat():
 
 
 # ---------------------------------------------------------------- Navigation
+# Sidebar logo, page picker, and the dispatch that runs whichever section
+# function matches the page the user has selected.
 # Simple generic pulse-icon logo (not WHOOP's actual trademarked logo).
 st.sidebar.markdown(
     """
